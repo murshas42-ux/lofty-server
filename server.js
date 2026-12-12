@@ -98,11 +98,13 @@ function token(req){ const a=req.headers.authorization||''; return a.startsWith(
 export async function createApp({store, owner, allowedOrigins=[]}={}) {
   await store.init(owner);
   const attempts=new Map();
+  const allowed=new Set(allowedOrigins.map(o=>String(o).trim().replace(/\/+$/,'')));
   return http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
-    const cors = origin && (allowedOrigins.includes('*')||allowedOrigins.includes(origin)) ? {
+    const cors = origin && (allowed.has('*')||allowed.has(origin.replace(/\/+$/,''))) ? {
       'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type',
-      'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS','vary':'Origin'}:{};
+      'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
+      'access-control-max-age':'86400','vary':'Origin'}:{};
     if(req.method==='OPTIONS'){res.writeHead(204,cors);return res.end();}
     const url=new URL(req.url,'http://localhost');
     const json=(s,o)=>send(res,s,o,cors);
@@ -160,7 +162,8 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
   const databaseUrl=process.env.DATABASE_URL;
   if(process.env.NODE_ENV==='production'&&!databaseUrl){console.error('DATABASE_URL is required in production');process.exit(1);}
   const store=databaseUrl?new PgStore(databaseUrl):new MemoryStore();
-  const origins=(process.env.ALLOWED_ORIGINS||'https://lofty-donut-demo.pages.dev').split(',').map(s=>s.trim()).filter(Boolean);
+  const origins=[...new Set(['https://lofty-donut-demo.pages.dev','https://muse.ai',
+    ...(process.env.ALLOWED_ORIGINS||'').split(',').map(s=>s.trim().replace(/\/+$/,'')).filter(Boolean)])];
   const app=await createApp({store,owner:{email:process.env.OWNER_EMAIL,password:process.env.OWNER_PASSWORD},allowedOrigins:origins});
   const port=Number(process.env.PORT||3000);
   app.listen(port,()=>console.log(`Lofty Donuts server listening on ${port}`));
