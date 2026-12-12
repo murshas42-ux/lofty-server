@@ -102,15 +102,20 @@ export async function createApp({store, owner, allowedOrigins=[]}={}) {
   return http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
     // CORS: reflect any HTTPS origin (plus explicitly allowed origins, e.g.
-    // http://localhost for dev). Safe here because auth is a Bearer token in
+    // http://localhost for dev), and the serialized opaque origin "null"
+    // sent by a sandboxed iframe (e.g. the Muse app preview, which has no
+    // allow-same-origin). Safe here because auth is a Bearer token in
     // the Authorization header — no cookies/credentials are used, so no
     // Access-Control-Allow-Credentials is sent and a cross-origin page cannot
     // ride an ambient session. This lets the site work from any preview /
     // production HTTPS domain without redeploying for each new origin.
+    // For Origin: null we reflect "null" exactly (not "*"), which satisfies
+    // the browser's CORS check for non-credentialed requests from an opaque
+    // origin while keeping the response specific to that origin class.
     let originAllowed=false;
     if(origin){
       const normalized=origin.replace(/\/+$/,'');
-      if(allowed.has('*')||allowed.has(normalized)) originAllowed=true;
+      if(normalized==='null'||allowed.has('*')||allowed.has(normalized)) originAllowed=true;
       else { try{ originAllowed=new URL(origin).protocol==='https:'; }catch{ originAllowed=false; } }
     }
     const cors = origin && originAllowed ? {
