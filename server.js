@@ -101,7 +101,19 @@ export async function createApp({store, owner, allowedOrigins=[]}={}) {
   const allowed=new Set(allowedOrigins.map(o=>String(o).trim().replace(/\/+$/,'')));
   return http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
-    const cors = origin && (allowed.has('*')||allowed.has(origin.replace(/\/+$/,''))) ? {
+    // CORS: reflect any HTTPS origin (plus explicitly allowed origins, e.g.
+    // http://localhost for dev). Safe here because auth is a Bearer token in
+    // the Authorization header — no cookies/credentials are used, so no
+    // Access-Control-Allow-Credentials is sent and a cross-origin page cannot
+    // ride an ambient session. This lets the site work from any preview /
+    // production HTTPS domain without redeploying for each new origin.
+    let originAllowed=false;
+    if(origin){
+      const normalized=origin.replace(/\/+$/,'');
+      if(allowed.has('*')||allowed.has(normalized)) originAllowed=true;
+      else { try{ originAllowed=new URL(origin).protocol==='https:'; }catch{ originAllowed=false; } }
+    }
+    const cors = origin && originAllowed ? {
       'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type',
       'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
       'access-control-max-age':'86400','vary':'Origin'}:{};
