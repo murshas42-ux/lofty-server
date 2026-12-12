@@ -96,28 +96,28 @@ function sanitizeUsers(value){
 function token(req){ const a=req.headers.authorization||''; return a.startsWith('Bearer ')?a.slice(7):null; }
 
 export async function createApp({store, owner, allowedOrigins=[]}={}) {
+  // allowedOrigins is accepted for backward compatibility but no longer
+  // restricts CORS (see below).
+  void allowedOrigins;
   await store.init(owner);
   const attempts=new Map();
-  const allowed=new Set(allowedOrigins.map(o=>String(o).trim().replace(/\/+$/,'')));
   return http.createServer(async(req,res)=>{
     const origin=req.headers.origin;
-    // CORS: reflect any HTTPS origin (plus explicitly allowed origins, e.g.
-    // http://localhost for dev), and the serialized opaque origin "null"
-    // sent by a sandboxed iframe (e.g. the Muse app preview, which has no
-    // allow-same-origin). Safe here because auth is a Bearer token in
-    // the Authorization header — no cookies/credentials are used, so no
-    // Access-Control-Allow-Credentials is sent and a cross-origin page cannot
-    // ride an ambient session. This lets the site work from any preview /
-    // production HTTPS domain without redeploying for each new origin.
-    // For Origin: null we reflect "null" exactly (not "*"), which satisfies
-    // the browser's CORS check for non-credentialed requests from an opaque
-    // origin while keeping the response specific to that origin class.
-    let originAllowed=false;
-    if(origin){
-      const normalized=origin.replace(/\/+$/,'');
-      if(normalized==='null'||allowed.has('*')||allowed.has(normalized)) originAllowed=true;
-      else { try{ originAllowed=new URL(origin).protocol==='https:'; }catch{ originAllowed=false; } }
-    }
+    // CORS: reflect ANY Origin back exactly (ACAO echo) — https/http sites,
+    // http://localhost / 127.0.0.1 dev servers, and app/WebView schemes such
+    // as capacitor://localhost, ionic://localhost, app://…, muse://…,
+    // file://, plus the serialized opaque origin "null" sent by a sandboxed
+    // iframe (e.g. the Muse app preview, which has no allow-same-origin).
+    // Safe here because auth is a Bearer token in the Authorization header —
+    // no cookies/credentials are used, so no Access-Control-Allow-Credentials
+    // is ever sent and a cross-origin page cannot ride an ambient session;
+    // reflecting the origin grants no access without the token. Echoing the
+    // exact value (not "*") is required for "null"/file/app origins to pass
+    // the browser's CORS check. Only values shaped like a serialized origin
+    // (a scheme, optionally followed by //host, no spaces/control chars) or
+    // "null" are echoed, which also prevents response-header injection.
+    const originAllowed = typeof origin==='string' && origin.length<=2048 &&
+      (origin==='null' || /^[A-Za-z][A-Za-z0-9+.-]*:(\/\/[^\s\u0000-\u001f\u007f]*)?$/.test(origin));
     const cors = origin && originAllowed ? {
       'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type',
       'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
