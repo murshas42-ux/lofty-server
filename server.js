@@ -87,7 +87,24 @@ export class PgStore {
   async listRecords(kind){ const r=await this.pool.query('SELECT id,kind,data,created_at AS "createdAt" FROM lofty_records WHERE kind=$1 ORDER BY created_at DESC LIMIT 1000',[kind]); return r.rows.reverse(); }
 }
 
-function send(res,status,obj,headers={}){ const body=JSON.stringify(obj); res.writeHead(status,{'content-type':'application/json','cache-control':'no-store',...headers}); res.end(body); }
+// Security headers on EVERY response (JSON, errors and OPTIONS preflight).
+// This is a JSON API, never an HTML document, so the CSP denies everything:
+// nothing may load, embed or frame these responses. CORP is deliberately
+// "cross-origin" (not same-origin/same-site) so the Lofty website on
+// lofty-donut-demo.pages.dev can still fetch the API cross-origin; access
+// stays controlled by CORS + the Bearer token, not by CORP.
+export const SECURITY_HEADERS = {
+  'strict-transport-security':'max-age=31536000; includeSubDomains',
+  'x-content-type-options':'nosniff',
+  'x-frame-options':'DENY',
+  'referrer-policy':'no-referrer',
+  'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
+  'content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  'cross-origin-opener-policy':'same-origin',
+  'cross-origin-resource-policy':'cross-origin',
+  'x-permitted-cross-domain-policies':'none'
+};
+function send(res,status,obj,headers={}){ const body=JSON.stringify(obj); res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...SECURITY_HEADERS,...headers}); res.end(body); }
 async function body(req){ let n=0; const chunks=[]; for await(const c of req){n+=c.length; if(n>MAX_BODY) throw Object.assign(new Error('Body too large'),{status:413}); chunks.push(c);} if(!chunks.length)return {}; try{return JSON.parse(Buffer.concat(chunks).toString());}catch{throw Object.assign(new Error('Invalid JSON'),{status:400});} }
 function sanitizeUsers(value){
   const strip=(o)=>{ if(Array.isArray(o))return o.map(strip); if(o&&typeof o==='object'){const out={};for(const[k,v]of Object.entries(o)){if(/pass|pin|salt|hash|secret|passkey|twofa|2fa|recovery/i.test(k))continue;out[k]=strip(v);}return out;} return o; };
@@ -122,7 +139,7 @@ export async function createApp({store, owner, allowedOrigins=[]}={}) {
       'access-control-allow-origin':origin,'access-control-allow-headers':'authorization,content-type',
       'access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS',
       'access-control-max-age':'86400','vary':'Origin'}:{};
-    if(req.method==='OPTIONS'){res.writeHead(204,cors);return res.end();}
+    if(req.method==='OPTIONS'){res.writeHead(204,{'cache-control':'no-store',...SECURITY_HEADERS,...cors});return res.end();}
     const url=new URL(req.url,'http://localhost');
     const json=(s,o)=>send(res,s,o,cors);
     try{
